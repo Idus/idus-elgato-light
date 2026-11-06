@@ -52,6 +52,9 @@ Linux is all you need.
 - Linux, KDE Plasma 6 recommended (any desktop works)
 - Python + GTK4 bindings: `sudo pacman -S --needed python-gobject gtk4`
 - The lights on the same network as this computer (or add their network in Settings)
+- Fonts [Saira](https://fonts.google.com/specimen/Saira), [IBM Plex Sans](https://fonts.google.com/specimen/IBM+Plex+Sans)
+  and [JetBrains Mono](https://fonts.google.com/specimen/JetBrains+Mono) for the Idus look. The installer downloads
+  any that are missing to `~/.local/share/fonts/idus` (no sudo). Without them the app uses system fonts.
 
 ## Install
 
@@ -150,6 +153,7 @@ idus-elgato-light --identify NAME                   # make a light blink
 ```bash
 rm -f  ~/.local/bin/idus-elgato-light ~/.local/share/applications/idus-elgato-light.desktop
 rm -rf ~/.local/share/idus-elgato-light ~/.local/share/icons/hicolor/512x512/apps/idus-elgato-light.png
+rm -rf ~/.local/share/fonts/idus   # fonts the installer downloaded (skip if other Idus apps use them)
 ```
 
 ## Support

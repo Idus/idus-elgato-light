@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # ─────────────────────────────────────────────────────────────────────────────
-#  Idus Elgato Light  ·  v1.1  ·  build 2026-10-14
+#  Idus Elgato Light  ·  v1.2  ·  build 2026-11-06
 #  (bump APP_VERSION + BUILD below and this line together on every update)
 # ─────────────────────────────────────────────────────────────────────────────
 """
@@ -50,8 +50,8 @@ from pathlib import Path
 APP_NAME = "Idus Elgato Light"
 APP_SLUG = "idus-elgato-light"
 APP_ID = "se.wolfpack.iduselgatolight"
-APP_VERSION = "1.1"
-BUILD = "2026-10-14"  # keep in sync with the header comment at the top of this file
+APP_VERSION = "1.2"
+BUILD = "2026-11-06"  # keep in sync with the header comment at the top of this file
 REPO_URL = "https://github.com/Idus/idus-elgato-light"
 KOFI_URL = "https://ko-fi.com/N4N2QZHKK"
 
@@ -893,7 +893,7 @@ def gui():
     class Win(Gtk.ApplicationWindow):
         def __init__(self, app):
             super().__init__(application=app, title=APP_NAME)
-            self.set_default_size(sc(780), sc(940))
+            self.set_default_size(sc(900), sc(940))  # room for the title + primary button
             try:
                 st = Gtk.Settings.get_default()
                 if any(pr.name == "gtk-interface-color-scheme" for pr in st.list_properties()):
@@ -916,14 +916,20 @@ def gui():
             outer.set_child(root)
             self.set_child(outer)
 
-            hb = Gtk.Box(orientation=V, spacing=sc(4), halign=Gtk.Align.CENTER)
+            # Header (Idus visual style): icon beside title + version line, primary action on the right
+            hb = Gtk.Box(orientation=H, spacing=sc(16), halign=Gtk.Align.CENTER)
             if ICON_FILE.exists():
                 logo = Gtk.Image.new_from_file(str(ICON_FILE))
                 logo.set_pixel_size(sc(85))
                 hb.append(logo)
-            hb.append(label(APP_NAME, "app-title", xalign=0.5))
-            hb.append(label(f"v{APP_VERSION} · {BUILD}", "app-ver", xalign=0.5))
-            root.append(hb)
+            tb = Gtk.Box(orientation=V, spacing=sc(8), valign=Gtk.Align.CENTER)
+            tb.append(label(APP_NAME, "app-title"))
+            tb.append(label(f"V{APP_VERSION} · BUILD {BUILD}", "app-ver"))
+            hb.append(tb)
+            header = Gtk.CenterBox()
+            header.set_center_widget(hb)
+            header.set_end_widget(self._primary_button())
+            root.append(header)
 
             top = Gtk.Box(orientation=H, spacing=sc(8))
             for text, fn, tip in (("💡  All on", lambda: self.run_job(lambda lg: self._power(lg, True)), ""),
@@ -931,7 +937,8 @@ def gui():
                                   ("🔀  Toggle", lambda: self.run_job(lambda lg: self._power(lg, None)),
                                    "Anything on → all off, otherwise all on")):
                 top.append(self._button(text, fn, tip))
-            self.status = label("", "status", xalign=1.0, hexpand=True, valign=Gtk.Align.CENTER)
+            top.append(Gtk.Box(hexpand=True))
+            self.status = label("", "pill", "pill-idle", xalign=0.5, valign=Gtk.Align.CENTER)
             top.append(self.status)
             top.append(self._button("⚙️", self.show_settings, "Settings"))
             root.append(top)
@@ -988,6 +995,8 @@ def gui():
                                          wrap_mode=Gtk.WrapMode.WORD_CHAR)
             self.log_view.add_css_class("logbox")
             lsw = Gtk.ScrolledWindow()
+            lsw.add_css_class("logwrap")
+            lsw.set_overflow(Gtk.Overflow.HIDDEN)
             lsw.set_min_content_height(sc(90))
             lsw.set_child(self.log_view)
             root.append(lsw)
@@ -1008,8 +1017,18 @@ def gui():
 
         # ---- plumbing
         def _frame(self, root, title, child):
-            frame = Gtk.Frame(label=title)
+            """Framed group. "1 · Name" becomes an orange number ring + title (Idus visual style)."""
+            frame = Gtk.Frame()
             frame.add_css_class("group")
+            num, _, name = title.partition(" · ")
+            if not name:
+                num, name = "", title
+            head = Gtk.Box(orientation=H, spacing=sc(8))
+            head.add_css_class("group-head")
+            if num:
+                head.append(label(num, "group-num", xalign=0.5, valign=Gtk.Align.CENTER))
+            head.append(label(name, "group-title", valign=Gtk.Align.CENTER))
+            frame.set_label_widget(head)
             frame.set_child(child)
             root.append(frame)
 
@@ -1216,13 +1235,47 @@ def gui():
         def _update_status(self):
             n = len(CFG["lights"])
             online = sum(1 for c in self.cards.values() if c.state is not None)
+            lit = sum(1 for c in self.cards.values() if c.state and c.state.get("on"))
+            word = f"{n} light{'s' if n != 1 else ''}"
             if not n:
-                self.status.set_label("⚪ no lights yet")
+                self._set_pill("○  no lights yet", "idle")
             elif not self.polled:
-                self.status.set_label(f"{n} light{'s' if n != 1 else ''}")
+                self._set_pill(f"○  {word}", "idle")
             else:
-                dot = "🟢" if online == n else ("🟠" if online else "🔴")
-                self.status.set_label(f"{dot} {n} light{'s' if n != 1 else ''} · {online} online")
+                self._set_pill(f"●  {word} · {online} online",
+                               "ok" if online == n else ("warn" if online else "error"))
+            self._set_primary(n, online, lit)
+
+        def _set_pill(self, text, state):
+            self.status.set_label(text)
+            for s in ("ok", "warn", "error", "idle"):
+                self.status.remove_css_class(f"pill-{s}")
+            self.status.add_css_class(f"pill-{state}")
+
+        def _primary_button(self):
+            """Big primary action, top right: all lights on, or all off when any is on (= Toggle)."""
+            self.primary_btn = Gtk.Button(valign=Gtk.Align.CENTER)
+            self.primary_btn.add_css_class("primary")
+            self.primary_btn.add_css_class("primary-main")
+            box = Gtk.Box(orientation=V, spacing=sc(1))
+            self.primary_big = label("💡  ALL ON", "primary-big", xalign=0.5)
+            self.primary_sub = label("checking lights …", "primary-sub", xalign=0.5)
+            box.append(self.primary_big)
+            box.append(self.primary_sub)
+            self.primary_btn.set_child(box)
+            self.primary_btn.set_tooltip_text("Anything on → all off, otherwise all on (same as Toggle)")
+            self.primary_btn.connect("clicked", lambda _w: self.run_job(lambda lg: self._power(lg, None)))
+            self._buttons.append(self.primary_btn)
+            return self.primary_btn
+
+        def _set_primary(self, n, online, lit):
+            self.primary_big.set_label("🌙  ALL OFF" if lit else "💡  ALL ON")
+            if not n:
+                self.primary_sub.set_label("no lights yet")
+            elif not self.polled:
+                self.primary_sub.set_label("checking lights …")
+            else:
+                self.primary_sub.set_label(f"{lit} of {n} on" + ("" if online == n else f" · {n - online} offline"))
 
         def _set_poll(self):
             if self._poll_id:
@@ -1505,55 +1558,86 @@ def gui():
 
         def _install_css(self):
             f = int(round(13 * S))
+            # Idus visual style (same tokens and components as Idus SC Toolbox v1.3.5)
+            C = dict(bg="#16181d", surface="#1e222b", deep="#0f1115", line="#2a2f3a",
+                     fg="#e8eaed", muted="#8a93a3", soft="#9fb4d4", title="#ffd9a0",
+                     accent="#ff9a3c", ok="#46d160", warn="#ffb13c", error="#e0525b",
+                     btn="#262b36", btn_hover="#2f3644", log="#c7d1df", dim="#5a6270")
+            DISPLAY = '"Saira", "Segoe UI", sans-serif'
+            BODY = '"IBM Plex Sans", "Noto Sans", sans-serif'
+            MONO = '"JetBrains Mono", "DejaVu Sans Mono", monospace'
             css = f"""
-            window {{ background-color: #16181d; color: #e8eaed; font-size: {f}px; }}
-            .app-title {{ font-size: {int(28*S)}px; font-weight: 800; letter-spacing: 0.5px; color: #ffd9a0; }}
-            .app-ver {{ font-size: {int(11*S)}px; color: #8a93a3; margin-top: -{sc(2)}px; }}
-            .foot {{ font-size: {int(11*S)}px; color: #8a93a3; margin-top: {sc(4)}px; }}
-            .foot a, .foot link {{ color: #ff9a3c; text-decoration: none; }}
-            .status {{ color: #9fb4d4; }}
-            .hint {{ font-size: {int(11*S)}px; color: #8a93a3; }}
-            .warn {{ font-size: {int(11*S)}px; color: #ffb13c; }}
-            .field {{ font-size: {int(11*S)}px; color: #8a93a3; }}
-            frame.group > label {{ font-size: {int(13*S)}px; font-weight: 700; color: #8a93a3;
-                                   margin-left: {sc(4)}px; }}
-            frame.group {{ background-color: #1e222b; border-radius: {sc(12)}px; border: 1px solid #2a2f3a; }}
-            button {{ background-color: #262b36; background-image: none; color: #e8eaed; border-radius: {sc(8)}px;
-                      border: 1px solid #333a47; padding: {sc(9)}px {sc(12)}px; box-shadow: none; }}
-            button:hover {{ background-color: #2f3644; }}
-            button:disabled {{ color: #5a6270; background-color: #20242d; }}
-            button.primary {{ background-color: #ff9a3c; color: #16181d; font-weight: 700; border-color: #ff9a3c; }}
-            button.primary:hover {{ background-color: #ffb066; }}
+            window {{ background-color: {C['bg']}; color: {C['fg']}; font-family: {BODY}; font-size: {f}px; }}
+            .app-title {{ font-family: {DISPLAY}; font-size: {int(30*S)}px; font-weight: 700;
+                          letter-spacing: 0.3px; color: {C['title']}; padding-bottom: {sc(2)}px; }}
+            .app-ver {{ font-family: {MONO}; font-size: {int(13*S)}px; font-weight: 600;
+                        letter-spacing: 1px; color: {C['soft']}; }}
+            .pill {{ font-size: {int(12*S)}px; padding: {sc(3)}px {sc(10)}px; border-radius: 999px;
+                     border: 1px solid {C['line']}; background-color: {C['surface']}; }}
+            .pill-ok {{ color: {C['ok']}; border-color: {C['ok']}; }}
+            .pill-warn {{ color: {C['warn']}; border-color: {C['warn']}; }}
+            .pill-error {{ color: {C['error']}; border-color: {C['error']}; }}
+            .pill-idle {{ color: {C['muted']}; }}
+            .foot {{ font-size: {int(11*S)}px; color: {C['muted']}; margin-top: {sc(4)}px; }}
+            .foot link, .foot link:visited, .foot link:hover {{ color: {C['accent']}; }}
+            .hint {{ font-size: {int(11*S)}px; color: {C['muted']}; }}
+            .warn {{ font-size: {int(11*S)}px; color: {C['warn']}; }}
+            .field {{ font-size: {int(11*S)}px; color: {C['muted']}; }}
+            frame.group {{ background-color: {C['surface']}; border-radius: {sc(12)}px; border: 1px solid {C['line']}; }}
+            .group-head {{ margin: {sc(8)}px {sc(4)}px {sc(2)}px {sc(4)}px; }}
+            .group-num {{ font-family: {MONO}; font-weight: 600; font-size: {int(12*S)}px; color: {C['accent']};
+                          border: 1.5px solid {C['accent']}; border-radius: 999px;
+                          min-width: {sc(22)}px; min-height: {sc(22)}px; }}
+            .group-title {{ font-size: {int(14*S)}px; font-weight: 600; color: {C['fg']}; }}
+            button {{ background-color: {C['btn']}; background-image: none; box-shadow: none; text-shadow: none;
+                      color: {C['fg']}; border-radius: {sc(8)}px; border: 1px solid {C['line']};
+                      padding: {sc(9)}px {sc(12)}px; }}
+            button:hover {{ background-color: {C['btn_hover']}; }}
+            button:active {{ background-color: {C['line']}; }}
+            button:focus-visible {{ outline: 2px solid {C['accent']}; outline-offset: 2px; }}
+            button:disabled {{ color: {C['dim']}; background-color: #20242d; }}
+            button.primary {{ background-color: {C['accent']}; color: {C['bg']}; font-weight: 700; border-color: {C['accent']}; }}
+            button.primary:hover {{ background-color: #ffad5c; }}
+            button.primary:disabled {{ background-color: #6b5338; color: {C['bg']}; border-color: #6b5338; }}
+            button.primary-main {{ border-radius: {sc(12)}px; padding: {sc(10)}px {sc(26)}px; }}
+            .primary-big {{ font-family: {DISPLAY}; font-weight: 700; font-size: {int(20*S)}px; letter-spacing: 1px; }}
+            .primary-sub {{ font-family: {MONO}; font-size: {int(10*S)}px; font-weight: 500; }}
             button.small {{ padding: {sc(4)}px {sc(10)}px; }}
             button.menuitem {{ background: transparent; border: none; padding: {sc(6)}px {sc(12)}px; }}
-            button.menuitem:hover {{ background-color: #2f3644; }}
+            button.menuitem:hover {{ background-color: {C['btn_hover']}; }}
             menubutton.rowmenu > button {{ padding: {sc(3)}px {sc(12)}px; font-weight: 800; }}
             dropdown > button {{ padding: {sc(4)}px {sc(8)}px; }}
-            spinbutton, entry {{ background-color: #0f1115; color: #e8eaed; border: 1px solid #333a47;
+            spinbutton, entry {{ background-color: {C['deep']}; color: {C['fg']}; border: 1px solid {C['line']};
                                  border-radius: {sc(8)}px; }}
             entry {{ padding: {sc(4)}px {sc(8)}px; }}
             spinbutton > button, spinbutton > button:disabled {{ padding: {sc(2)}px {sc(7)}px; border: none;
                                  background-color: transparent; }}
-            popover > contents {{ background-color: #1e222b; color: #e8eaed; border: 1px solid #2a2f3a;
+            popover > contents {{ background-color: {C['surface']}; color: {C['fg']}; border: 1px solid {C['line']};
                                   border-radius: {sc(10)}px; }}
-            popover > arrow {{ background-color: #1e222b; border-color: #2a2f3a; }}
-            popover listview, popover listview > row {{ background-color: transparent; color: #e8eaed; }}
+            popover > arrow {{ background-color: {C['surface']}; border-color: {C['line']}; }}
+            popover listview, popover listview > row {{ background-color: transparent; color: {C['fg']}; }}
+            window.dialog, window.messagedialog, messagedialog {{ background-color: {C['surface']}; color: {C['fg']}; }}
+            button.suggested-action, button.default {{ background-color: {C['accent']}; color: {C['bg']};
+                                                     border-color: {C['accent']}; }}
             scrollbar {{ background-color: transparent; border: none; }}
             scrollbar slider {{ margin: 0; min-width: {sc(6)}px; min-height: {sc(6)}px; border: none;
                                 border-radius: {sc(4)}px; background-color: #3a4150; }}
             flowbox, flowboxchild {{ background-color: transparent; padding: 0; }}
             .card {{ background-color: #232833; border-radius: {sc(12)}px; padding: {sc(14)}px;
-                     border: 1px solid #2a2f3a; }}
-            .card-title {{ font-size: {int(16*S)}px; font-weight: 700; color: #e8eaed; }}
-            .card-sub {{ font-size: {int(11*S)}px; color: #8a93a3; }}
-            .val-label {{ font-size: {int(12*S)}px; color: #9fb4d4; font-family: monospace; }}
-            .dot-ok {{ color: #46d160; }}
-            .dot-off {{ color: #e0525b; }}
-            .dot-unknown {{ color: #6b7280; }}
-            scale highlight {{ background-color: #ff9a3c; background-image: none; }}
-            scale trough {{ background-color: #0f1115; background-image: none; }}
-            scale slider {{ background-color: #e8eaed; background-image: none; }}
-            .grad {{ border-radius: {sc(3)}px; border: 1px solid #2a2f3a; }}
+                     border: 1px solid {C['line']}; }}
+            .card-title {{ font-size: {int(16*S)}px; font-weight: 600; color: {C['fg']}; }}
+            .card-sub {{ font-size: {int(11*S)}px; color: {C['muted']}; }}
+            .val-label {{ font-size: {int(12*S)}px; color: {C['soft']}; font-family: {MONO}; font-weight: 600; }}
+            .dot-ok {{ color: {C['ok']}; }}
+            .dot-off {{ color: {C['error']}; }}
+            .dot-unknown {{ color: {C['dim']}; }}
+            switch {{ background-color: {C['deep']}; background-image: none; border: 1px solid {C['line']}; }}
+            switch:checked {{ background-color: {C['accent']}; border-color: {C['accent']}; }}
+            switch slider {{ background-color: {C['fg']}; background-image: none; border: none; box-shadow: none; }}
+            scale highlight {{ background-color: {C['accent']}; background-image: none; }}
+            scale trough {{ background-color: {C['deep']}; background-image: none; }}
+            scale slider {{ background-color: {C['fg']}; background-image: none; }}
+            .grad {{ border-radius: {sc(3)}px; border: 1px solid {C['line']}; }}
             .grad-brightness {{ background-image: linear-gradient(to right, #14161b 0%, #2a2f3a 25%, #8a8f99 60%,
                                 #f7f4ec 100%); }}
             .grad-temp {{ background-image: linear-gradient(to right, #ff9a3c 0%, #ffd9a0 25%, #ffffff 50%,
@@ -1566,17 +1650,23 @@ def gui():
             menubutton.preset-menu > button {{ border-top-left-radius: 0; border-bottom-left-radius: 0;
                                                padding: {sc(8)}px {sc(10)}px; }}
             .swatch {{ border-radius: {sc(3)}px; }}
-            .preset-name {{ font-size: {int(13*S)}px; font-weight: 700; color: #e8eaed; }}
-            .preset-val {{ font-size: {int(10*S)}px; color: #9fb4d4; font-family: monospace; }}
+            .preset-name {{ font-size: {int(13*S)}px; font-weight: 600; color: {C['fg']}; }}
+            .preset-val {{ font-size: {int(10*S)}px; color: {C['soft']}; font-family: {MONO}; }}
             list.sclist {{ background-color: transparent; }}
             list.sclist > row.scrow {{ background-color: #232833; border-radius: {sc(8)}px; margin: {sc(2)}px 0;
-                                       border: 1px solid #2a2f3a; }}
-            .sc-name {{ font-weight: 700; color: #e8eaed; }}
-            .sc-cmd {{ font-family: monospace; font-size: {int(11*S)}px; color: #9fb4d4; }}
-            .logbox, .logbox text {{ background-color: #0f1115; color: #c7d1df; }}
-            .logbox {{ padding: {sc(8)}px; border-radius: {sc(8)}px; }}
-            checkbutton {{ color: #9fb4d4; font-size: {int(12*S)}px; }}
-            .dlg-title {{ font-size: {int(18*S)}px; font-weight: 800; color: #ffd9a0; }}
+                                       border: 1px solid {C['line']}; }}
+            .sc-name {{ font-weight: 600; color: {C['fg']}; }}
+            .sc-cmd {{ font-family: {MONO}; font-size: {int(11*S)}px; color: {C['soft']}; }}
+            .logwrap {{ border: 1px solid {C['line']}; border-radius: {sc(8)}px; background-color: {C['deep']}; }}
+            .logbox, .logbox text {{ background-color: {C['deep']}; color: {C['log']}; }}
+            .logbox {{ font-family: {MONO}; font-size: {int(12*S)}px; padding: {sc(8)}px; }}
+            .logbox text selection {{ background-color: alpha({C['accent']}, 0.35); }}
+            checkbutton {{ color: {C['soft']}; font-size: {int(12*S)}px; }}
+            checkbutton check {{ background-color: {C['deep']}; background-image: none;
+                                 border: 1px solid {C['line']}; box-shadow: none; }}
+            checkbutton check:checked {{ background-color: {C['accent']}; border-color: {C['accent']};
+                                         color: {C['bg']}; }}
+            .dlg-title {{ font-family: {DISPLAY}; font-size: {int(18*S)}px; font-weight: 700; color: {C['title']}; }}
             """
             provider = Gtk.CssProvider()
             provider.load_from_data(css.encode())

@@ -4,6 +4,23 @@ All notable changes to Idus Elgato Light are documented here. The format is base
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2] – 2026-11-06
+
+### Changed
+- New look, the same as Idus SC Toolbox (the Idus visual style):
+  - Saira title with the icon beside it, and a clearer version line (larger, semi-bold, soft blue).
+  - Group headings get an orange number ring ("1 · Lights", "2 · Presets", "3 · Shortcuts for OpenDeck").
+  - The light status is a pill: green when all lights answer, amber when some are offline, red when
+    none answer, grey before the first check.
+  - IBM Plex Sans for text and JetBrains Mono for values, commands and the log; the log sits in a framed box.
+  - Buttons, check boxes and menus stay dark on every GTK theme (some themes painted them white).
+
+### Added
+- A big primary button top right: **💡 ALL ON**, or **🌙 ALL OFF** when any light is on (the same as
+  Toggle), with how many lights are on underneath.
+- The installer downloads the three fonts to `~/.local/share/fonts/idus` when they are missing
+  (no sudo, SIL Open Font License).
+
 ## [1.1] – 2026-10-14
 
 ### Added
